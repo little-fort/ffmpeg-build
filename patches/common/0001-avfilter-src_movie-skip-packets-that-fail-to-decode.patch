@@ -1,0 +1,34 @@
+From: Little Fort Software
+Subject: avfilter/src_movie: skip a packet that fails to decode instead of ending the source
+
+A broadcast stream's corrupt slice makes the MPEG-2 decoder return AVERROR_INVALIDDATA. The movie
+source returned that from activate(), which ended every output of the source: a caption reader
+(movie=...[out0+subcc]) stopped for the rest of the stream at the first damaged picture. The ffmpeg
+tool's own decoding logs such errors and goes on; this does the same for invalid data and keeps
+every other error fatal.
+
+--- a/libavfilter/src_movie.c
++++ b/libavfilter/src_movie.c
+@@ -527,6 +527,12 @@
+     if (!movie->eof && ret == AVERROR(EAGAIN)) {
+         ret = avcodec_send_packet(dec, pkt);
+         av_packet_unref(pkt);
++        // A damaged packet (a broadcast's corrupt slice) is skipped, as the ffmpeg tool's own
++        // decoding does, instead of ending every output of the source.
++        if (ret == AVERROR_INVALIDDATA) {
++            av_log(ctx, AV_LOG_WARNING, "Invalid data decoding stream %d, skipping a packet\n", i);
++            return 0;
++        }
+         if (ret < 0)
+             return ret;
+         ret = avcodec_receive_frame(dec, frame);
+@@ -536,6 +542,10 @@
+         // frame available, but there were no errors during decoding
+         if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN))
+             return 0;
++        if (ret == AVERROR_INVALIDDATA) {
++            av_log(ctx, AV_LOG_WARNING, "Invalid data decoding stream %d, skipping a frame\n", i);
++            return 0;
++        }
+         return ret;
+     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads FFmpeg's release tarball, checks its SHA-256 and its signature by FFmpeg's release key, and unpacks it into
-# <work dir> with the platform's patches applied. Usage: fetch-ffmpeg.sh <platform> <work dir>
+# <work dir> with the common patches and then the platform's applied. Usage: fetch-ffmpeg.sh <platform> <work dir>
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo/versions.env"
@@ -29,7 +29,7 @@ fi
 
 rm -rf "$work/ffmpeg-$FFMPEG_VERSION"
 tar -xf "$tarball" -C "$work"
-for p in "$repo/patches/$platform"/*.patch; do
+for p in "$repo/patches/common"/*.patch "$repo/patches/$platform"/*.patch; do
     [ -e "$p" ] || continue
     echo "applying $(basename "$p")"
     patch -d "$work/ffmpeg-$FFMPEG_VERSION" -p1 --forward --quiet < "$p"

@@ -19,8 +19,11 @@ parts derive from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds).
 ## What the builds include
 - **Windows:** NVIDIA NVENC and the CUDA filters (nv-codec-headers `n13.0.19.1`, so NVIDIA driver 570 or newer),
   Intel Quick Sync (libvpl), AMD AMF, Media Foundation, D3D11VA, D3D12VA and DXVA2. Cross-compiled with mingw-w64.
-- **macOS:** VideoToolbox and AudioToolbox, with one patch (`patches/macos/`): the VideoToolbox H.264 encoder reads
-  its own SEI messages correctly, so it can carry closed captions instead of failing at the first captioned keyframe.
+- **macOS:** VideoToolbox and AudioToolbox, with one patch of its own (`patches/macos/`): the VideoToolbox H.264
+  encoder reads its own SEI messages correctly, so it can carry closed captions instead of failing at the first
+  captioned keyframe.
+- **Both:** one patch (`patches/common/`): the `movie` filter source skips a packet its decoder rejects as invalid data,
+  as the ffmpeg tool's own decoding does, instead of ending the source at a broadcast's first corrupt picture.
 
 Nothing is detected from the build machine (`--disable-autodetect`): every component is listed in the scripts, and
 each build is checked for the components it must have and for dynamic libraries outside the operating system.
