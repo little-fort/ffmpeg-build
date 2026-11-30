@@ -1,0 +1,129 @@
+From: Little Fort Software
+Subject: avcodec/videotoolboxenc: skip emulation-prevention bytes when finding the end of an SEI NAL unit
+
+VideoToolbox writes its own user_data_unregistered SEI, whose payload needs emulation-prevention bytes. find_sei_end()
+walked the escaped bytes as if they were RBSP, landed inside that payload, and failed the encode at the first keyframe
+that carried closed captions ("Error copying packet data"). This reads the NAL unit as RBSP, skipping each
+emulation-prevention byte, so captions are appended after the SEI messages already there. Applies to 8.1.2, 9.1 and
+master.
+
+--- a/libavcodec/videotoolboxenc.c	2026-11-25 22:09:05
++++ b/libavcodec/videotoolboxenc.c	2026-11-25 22:09:05
+@@ -1839,61 +1839,83 @@
+ }
+ 
+ /*
+- * Finds the sei message start/size of type find_sei_type.
+- * If more than one of that type exists, the last one is returned.
++ * Reads the next RBSP byte of an escaped NAL unit: an emulation-prevention byte (0x03 after two zero bytes) is
++ * not part of the RBSP, so it is skipped and never counted toward an SEI payload size.
++ */
++static int sei_rbsp_byte(uint8_t **p, const uint8_t *end, int *zeros)
++{
++    int b;
++
++    if (*p < end && *zeros >= 2 && **p == 3) {
++        (*p)++;
++        *zeros = 0;
++    }
++    if (*p >= end)
++        return -1;
++    b = *(*p)++;
++    *zeros = b ? 0 : *zeros + 1;
++    return b;
++}
++
++/*
++ * Finds where the SEI messages of an existing SEI NAL unit end, so a caption message can be appended there.
++ * VideoToolbox writes a user_data_unregistered SEI whose payload needs emulation-prevention bytes; walking the
++ * escaped bytes as if they were RBSP lands inside that payload and fails.
+  */
+ static int find_sei_end(AVCodecContext *avctx,
+                         uint8_t        *nal_data,
+                         size_t          nal_size,
+                         uint8_t       **sei_end)
+ {
+-    int nal_type;
+-    size_t sei_payload_size = 0;
+-    uint8_t *nal_start = nal_data;
++    uint8_t *p, *end;
++    int zeros = 0;
+     *sei_end = NULL;
+ 
+     if (!nal_size)
+         return 0;
+ 
+-    nal_type = *nal_data & 0x1F;
+-    if (nal_type != H264_NAL_SEI)
++    if ((*nal_data & 0x1F) != H264_NAL_SEI)
+         return 0;
+ 
+-    nal_data++;
+-    nal_size--;
++    p   = nal_data + 1;
++    end = nal_data + nal_size;
++    while (end > p && !end[-1])
++        end--;
++    if (end > p && end[-1] == 0x80)
++        end--;
+ 
+-    if (nal_data[nal_size - 1] == 0x80)
+-        nal_size--;
+-
+-    while (nal_size > 0 && *nal_data > 0) {
+-        do{
+-            nal_data++;
+-            nal_size--;
+-        } while (nal_size > 0 && *nal_data == 0xFF);
++    while (p < end) {
++        size_t payload_size = 0;
++        int b;
+ 
+-        if (!nal_size) {
+-            av_log(avctx, AV_LOG_ERROR, "Unexpected end of SEI NAL Unit parsing type.\n");
+-            return AVERROR_INVALIDDATA;
+-        }
++        do {
++            b = sei_rbsp_byte(&p, end, &zeros);
++            if (b < 0) {
++                av_log(avctx, AV_LOG_ERROR, "Unexpected end of SEI NAL Unit parsing type.\n");
++                return AVERROR_INVALIDDATA;
++            }
++        } while (b == 0xFF);
+ 
+-        do{
+-            sei_payload_size += *nal_data;
+-            nal_data++;
+-            nal_size--;
+-        } while (nal_size > 0 && *nal_data == 0xFF);
++        do {
++            b = sei_rbsp_byte(&p, end, &zeros);
++            if (b < 0) {
++                av_log(avctx, AV_LOG_ERROR, "Unexpected end of SEI NAL Unit parsing size.\n");
++                return AVERROR_INVALIDDATA;
++            }
++            payload_size += b;
++        } while (b == 0xFF);
+ 
+-        if (nal_size < sei_payload_size) {
+-            av_log(avctx, AV_LOG_ERROR, "Unexpected end of SEI NAL Unit parsing size.\n");
+-            return AVERROR_INVALIDDATA;
++        for (; payload_size > 0; payload_size--) {
++            if (sei_rbsp_byte(&p, end, &zeros) < 0) {
++                av_log(avctx, AV_LOG_ERROR, "Unexpected end of SEI NAL Unit payload.\n");
++                return AVERROR_INVALIDDATA;
++            }
+         }
+-
+-        nal_data += sei_payload_size;
+-        nal_size -= sei_payload_size;
+     }
+ 
+-    *sei_end = nal_data;
++    *sei_end = p;
+ 
+-    return nal_data - nal_start + 1;
++    return p - nal_data + 1;
+ }
+ 
+ /**
