@@ -22,8 +22,11 @@ parts derive from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds).
 - **macOS:** VideoToolbox and AudioToolbox, with one patch of its own (`patches/macos/`): the VideoToolbox H.264
   encoder reads its own SEI messages correctly, so it can carry closed captions instead of failing at the first
   captioned keyframe.
-- **Both:** one patch (`patches/common/`): the `movie` filter source skips a packet its decoder rejects as invalid data,
-  as the ffmpeg tool's own decoding does, instead of ending the source at a broadcast's first corrupt picture.
+- **Both:** two patches (`patches/common/`):
+  - the `movie` filter source skips a packet its decoder rejects as invalid data, as the ffmpeg tool's own decoding
+    does, instead of ending the source at a broadcast's first corrupt picture;
+  - the closed caption decoder's real-time mode stamps each event with the time of the change it shows, not the time
+    of the change before it.
 
 Nothing is detected from the build machine (`--disable-autodetect`): every component is listed in the scripts, and
 each build is checked for the components it must have and for dynamic libraries outside the operating system.

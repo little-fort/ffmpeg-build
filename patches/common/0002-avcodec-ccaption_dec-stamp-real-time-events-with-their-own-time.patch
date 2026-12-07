@@ -1,0 +1,22 @@
+From: Little Fort Software
+Subject: avcodec/ccaption_dec: stamp a real-time event with the time of the change it shows
+
+In real-time mode an event carries the screen captured at the current packet, but decode() stamped
+it with buffer_time[0] after update_time() had moved that packet's time into buffer_time[1]. Every
+real-time event came out one change early: a pop-on caption shown at its end-of-caption command was
+stamped with the time of the caption before it, and the first event of a stream with time 0.
+Buffered mode keeps buffer_time[0]: there the event is the capture before this one, shown from the
+change before until this one.
+
+--- a/libavcodec/ccaption_dec.c
++++ b/libavcodec/ccaption_dec.c
+@@ -893,7 +893,8 @@
+ 
+         if (ctx->buffer[bidx].str[0] || ctx->real_time) {
+             ff_dlog(avctx, "cdp writing data (%s)\n", ctx->buffer[bidx].str);
+-            start_time = ctx->buffer_time[0];
++            // A real-time event shows the screen captured at this packet; a buffered one, the capture before it.
++            start_time = ctx->real_time ? ctx->buffer_time[1] : ctx->buffer_time[0];
+             sub->pts = start_time;
+             end_time = ctx->buffer_time[1];
+             if (!ctx->real_time)
